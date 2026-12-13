@@ -2904,6 +2904,7 @@ ApplyProposedModeSetStateOneDispFlip(
                              &pDpyEvo->parsedEdid.info.hdr_static_metadata_info,
                              &pProposed->sd[sd].head[head].flip,
                              FALSE /* allowFlipLock */,
+                             FALSE /* skipUpdate */,
                              pUpdateState);
 
             if (pDevEvo->isSOCDisplay) {
