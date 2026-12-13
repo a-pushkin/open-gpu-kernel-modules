@@ -372,6 +372,27 @@ static void RmDisableVrr(NVDispEvoRec *pDispEvo)
     }
 }
 
+static void ClearUnkeptVrrFixedRateOneShot(NVDispEvoRec *pDispEvo,
+                                           NvU32 keepFixedRateApiHeadMask)
+{
+    const NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
+    NvU32 keptHwHeadMask = 0;
+    NvU32 apiHead, head;
+
+    for (apiHead = 0; apiHead < pDevEvo->numApiHeads; apiHead++) {
+        if ((keepFixedRateApiHeadMask & NVBIT(apiHead)) &&
+            nvApiHeadIsActive(pDispEvo, apiHead)) {
+            keptHwHeadMask |= pDispEvo->apiHeadState[apiHead].hwHeadsMask;
+        }
+    }
+
+    for (head = 0; head < pDevEvo->numHeads; head++) {
+        if ((keptHwHeadMask & NVBIT(head)) == 0) {
+            pDispEvo->headState[head].vrr.fixedRateOneShot = NV_FALSE;
+        }
+    }
+}
+
 /*!
  * Disable VRR on a disp before a modeset.
  *
@@ -397,6 +418,7 @@ void nvDisableVrr(NVDispEvoRec *pDispEvo,
     }
 
     if (!pDevEvo->vrr.enabled) {
+        ClearUnkeptVrrFixedRateOneShot(pDispEvo, keepFixedRateApiHeadMask);
         return;
     }
 
@@ -437,6 +459,7 @@ void nvDisableVrr(NVDispEvoRec *pDispEvo,
         }
     }
 
+    ClearUnkeptVrrFixedRateOneShot(pDispEvo, keepFixedRateApiHeadMask);
     pDevEvo->vrr.enabled = FALSE;
     nvAssert(!nvAnyActiveVrrHeads(pDevEvo));
 }
@@ -716,7 +739,7 @@ static NvBool AnyVrrFixedRateOneShotHeads(const NVDispEvoRec *pDispEvo,
 void nvEnterVrrFixedRateOneShot(NVDispEvoRec *pDispEvo)
 {
     NVDevEvoPtr pDevEvo = pDispEvo->pDevEvo;
-    NVEvoUpdateState updateState = { };
+    NVEvoUpdateState updateState = { 0 };
     NvU32 headMask = 0;
     NvU32 head;
 
@@ -834,7 +857,8 @@ static void SetVrrHwStateOneDisp(NVDispEvoPtr pDispEvo,
                     // ignores inactive heads
                     nvEvoArmLightweightSupervisor(pDispEvo, head,
                                                 enableVrrOnHead[head], TRUE);
-                    if (!enableVrrOnHead[head]) {
+                    if (!enableVrrOnHead[head] ||
+                        pHeadState->vrr.fixedRateOneShot) {
                         ClearElvBlock(pDispEvo, head);
                     }
                     pDevEvo->hal->SetStallLock(pDispEvo, head,

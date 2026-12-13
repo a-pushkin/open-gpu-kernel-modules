@@ -3758,7 +3758,7 @@ ApplyProposedModeSetHwStateOneDisp(
     NvBool bypassComposition)
 {
     NVDevEvoPtr pDevEvo = pDispEvo->pDevEvo;
-    NvU32 head;
+    NvU32 apiHead, head;
     const NvU32 sd = pDispEvo->displayOwner;
     NvU32 unchangedApiHeadMask = 0;
 
@@ -3770,7 +3770,7 @@ ApplyProposedModeSetHwStateOneDisp(
      * reprogrammed; 2Heads1OR heads among them can stay in the VRR fixed
      * rate one-shot mode.
      */
-    for (NvU32 apiHead = 0; apiHead < pDevEvo->numApiHeads; apiHead++) {
+    for (apiHead = 0; apiHead < pDevEvo->numApiHeads; apiHead++) {
         if (!pProposedDisp->apiHead[apiHead].changed) {
             unchangedApiHeadMask |= NVBIT(apiHead);
         }
