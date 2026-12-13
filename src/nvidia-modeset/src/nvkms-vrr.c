@@ -1121,6 +1121,7 @@ VrrUnstallNow(NVDispEvoPtr pDispEvo)
 {
     NVDevEvoPtr pDevEvo = pDispEvo->pDevEvo;
     NvU32 apiHead, head;
+    NvBool needCoreReleaseElv = NV_FALSE;
 
     for (apiHead = 0; apiHead < NVKMS_MAX_HEADS_PER_DISP; apiHead++) {
         NVDispApiHeadStateEvoRec *pApiHeadState =
@@ -1136,13 +1137,25 @@ VrrUnstallNow(NVDispEvoPtr pDispEvo)
             pApiHeadState->vrr.pendingCursorMotion = NV_FALSE;
             continue;
         }
-        FOR_EACH_EVO_HW_HEAD_IN_MASK(pApiHeadState->hwHeadsMask, head) {
-            if (!nvHeadIsActive(pDispEvo, head)) {
-                continue;
+        if (nvPopCount32(pApiHeadState->hwHeadsMask) >= 2) {
+            needCoreReleaseElv = NV_TRUE;
+        } else {
+            FOR_EACH_EVO_HW_HEAD_IN_MASK(pApiHeadState->hwHeadsMask, head) {
+                if (!nvHeadIsActive(pDispEvo, head)) {
+                    continue;
+                }
+                pDevEvo->cursorHal->ReleaseElv(pDevEvo, head);
             }
-            pDevEvo->cursorHal->ReleaseElv(pDevEvo, head);
         }
         pApiHeadState->vrr.pendingCursorMotion = NV_FALSE;
+    }
+
+    if (needCoreReleaseElv && !pDevEvo->displaylessHw) {
+        NVEvoUpdateState updateState = { 0 };
+
+        nvUpdateUpdateState(pDevEvo, &updateState, pDevEvo->core);
+        nvEvoUpdateAndKickOff(pDispEvo, FALSE /* sync */, &updateState,
+                              TRUE /* releaseElv */);
     }
 }
 
