@@ -373,6 +373,8 @@ void nvDisableVrr(NVDispEvoRec *pDispEvo, NVEvoUpdateState *updateState)
     NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
     NVDpyEvoRec *pDpyEvo;
 
+    nvCancelVrrFrameReleaseTimers(pDevEvo, ~0u);
+
     for (head = 0; head < pDevEvo->numHeads; head++) {
         pHeadState = &pDispEvo->headState[head];
 
@@ -898,18 +900,42 @@ VrrUnstallNow(NVDispEvoPtr pDispEvo)
 {
     NVDevEvoPtr pDevEvo = pDispEvo->pDevEvo;
     NvU32 apiHead, head;
+    NvBool needCoreReleaseElv = NV_FALSE;
 
     for (apiHead = 0; apiHead < NVKMS_MAX_HEADS_PER_DISP; apiHead++) {
-        if (!pDispEvo->apiHeadState[apiHead].vrr.pendingCursorMotion) {
+        NVDispApiHeadStateEvoRec *pApiHeadState =
+            &pDispEvo->apiHeadState[apiHead];
+
+        if (!pApiHeadState->vrr.pendingCursorMotion) {
             continue;
         }
-        FOR_EACH_EVO_HW_HEAD_IN_MASK (pDispEvo->apiHeadState[apiHead].hwHeadsMask, head) {
-            if (!nvHeadIsActive(pDispEvo, head)) {
-                continue;
-            }
-            pDevEvo->cursorHal->ReleaseElv(pDevEvo, head);
+        if (!pDevEvo->vrr.enabled ||
+            pDevEvo->coreInitMethodsPending ||
+            !nvApiHeadIsActive(pDispEvo, apiHead) ||
+            !pApiHeadState->vrr.active) {
+            pApiHeadState->vrr.pendingCursorMotion = NV_FALSE;
+            continue;
         }
-        pDispEvo->apiHeadState[apiHead].vrr.pendingCursorMotion = NV_FALSE;
+        if (nvPopCount32(pApiHeadState->hwHeadsMask) >= 2) {
+            needCoreReleaseElv = NV_TRUE;
+        } else {
+            FOR_EACH_EVO_HW_HEAD_IN_MASK(pApiHeadState->hwHeadsMask, head) {
+                if (!nvHeadIsActive(pDispEvo, head)) {
+                    continue;
+                }
+                pDevEvo->cursorHal->ReleaseElv(pDevEvo, head);
+            }
+        }
+        pApiHeadState->vrr.pendingCursorMotion = NV_FALSE;
+    }
+
+    if (needCoreReleaseElv && !pDevEvo->displaylessHw) {
+        NVEvoUpdateState updateState;
+
+        nvkms_memset(&updateState, 0, sizeof(updateState));
+        nvUpdateUpdateState(pDevEvo, &updateState, pDevEvo->core);
+        nvEvoUpdateAndKickOff(pDispEvo, FALSE /* sync */, &updateState,
+                              TRUE /* releaseElv */);
     }
 }
 
