@@ -260,7 +260,8 @@ NvBool nvSetCursorImage(
 }
 
 void nvEvoMoveCursorInternal(NVDispEvoPtr pDispEvo,
-                             NvU32 head, NvS16 x, NvS16 y)
+                             NvU32 head, NvS16 x, NvS16 y,
+                             NvBool triggerVrrUnstall)
 {
     NVDevEvoPtr pDevEvo = pDispEvo->pDevEvo;
     const NvU32 sd = pDispEvo->displayOwner;
@@ -270,7 +271,8 @@ void nvEvoMoveCursorInternal(NVDispEvoPtr pDispEvo,
 
     /* If the cursor is visible, trigger VRR unstall to display the
      * cursor at the new postion */
-    if (pEvoSubDev->headState[head].cursor.pSurfaceEvo) {
+    if (triggerVrrUnstall &&
+        pEvoSubDev->headState[head].cursor.pSurfaceEvo != NULL) {
         nvTriggerVrrUnstallMoveCursor(pDispEvo);
     }
 }
@@ -308,7 +310,8 @@ void nvMoveCursor(NVDispEvoPtr pDispEvo, const NvU32 apiHead,
         nvEvoMoveCursorInternal(pDispEvo,
                                 head,
                                 pDevEvo->gpus[sd].headState[head].cursor.x,
-                                pDevEvo->gpus[sd].headState[head].cursor.y);
+                                pDevEvo->gpus[sd].headState[head].cursor.y,
+                                NV_TRUE /* triggerVrrUnstall */);
 
         firstHead = NV_FALSE;
     }

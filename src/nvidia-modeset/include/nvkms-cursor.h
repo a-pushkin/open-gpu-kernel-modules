@@ -40,7 +40,8 @@ NvBool nvSetCursorImage(
     const struct NvKmsSetCursorImageCommonParams *pParams);
 
 void nvEvoMoveCursorInternal(NVDispEvoPtr pDispEvo,
-                             NvU32 head, NvS16 x, NvS16 y);
+                             NvU32 head, NvS16 x, NvS16 y,
+                             NvBool triggerVrrUnstall);
 
 void nvMoveCursor(NVDispEvoPtr pDispEvo, const NvU32 apiHead,
                   const struct NvKmsMoveCursorCommonParams *pParams);

@@ -78,6 +78,7 @@ void nvFlipEvoOneHead(
     const NVT_HDR_STATIC_METADATA *pHdrInfo,
     const NVFlipEvoHwState *pFlipState,
     NvBool allowFlipLock,
+    NvBool skipUpdate,
     NVEvoUpdateState *updateState);
 
 void nvEvoCancelPostFlipIMPTimer(

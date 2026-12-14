@@ -371,11 +371,12 @@ static void CleanupNvKmsFlipWorkArea(NVDevEvoPtr pDevEvo,
     }
 }
 
-static void FlipEvoOneApiHead(NVDispEvoRec *pDispEvo,
-                              const NvU32 apiHead,
-                              const struct NvKmsFlipWorkArea *pWorkArea,
-                              const NvBool allowFlipLock,
-                              NVEvoUpdateState *pUpdateState)
+static NvBool FlipEvoOneApiHead(NVDispEvoRec *pDispEvo,
+                                const NvU32 apiHead,
+                                const struct NvKmsFlipWorkArea *pWorkArea,
+                                const NvBool allowFlipLock,
+                                const NvBool skipUpdate,
+                                NVEvoUpdateState *pUpdateState)
 {
     NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
     const NvU32 sd = pDispEvo->displayOwner;
@@ -391,8 +392,19 @@ static void FlipEvoOneApiHead(NVDispEvoRec *pDispEvo,
         &pInfo->hdr_static_metadata_info;
     NvBool flipSynchronized = pDevEvo->supportsFlipSynchronizedInfoframes;
     NvBool updateInfoFrames = FALSE;
+    const NVEvoChannelMask coreBit =
+        DRF_DEF64(_EVO, _CHANNEL_MASK, _CORE, _ENABLE);
+    const NVEvoChannelMask prevCore =
+        pUpdateState->subdev[sd].channelMask & coreBit;
+    const NVEvoChannelMask prevOther =
+        pUpdateState->subdev[sd].channelMask & ~coreBit;
+    const NVEvoChannelMask prevWinImm =
+        pUpdateState->subdev[sd].winImmChannelMask;
+    NvBool triggersUpdate;
 
     nvAssert(nvApiHeadIsActive(pDispEvo, apiHead));
+
+    pUpdateState->subdev[sd].channelMask = prevOther;
 
     if (pProposedApiHead->lut.input.specified ||
         pProposedApiHead->lut.output.specified) {
@@ -406,6 +418,7 @@ static void FlipEvoOneApiHead(NVDispEvoRec *pDispEvo,
         nvFlipEvoOneHead(pDevEvo, sd, head, pHdrInfo,
                          &pWorkArea->sd[sd].head[head].newState,
                          allowFlipLock,
+                         skipUpdate,
                          pUpdateState);
 
         if (pProposedApiHead->dirty.hdr ||
@@ -487,11 +500,19 @@ static void FlipEvoOneApiHead(NVDispEvoRec *pDispEvo,
                               pUpdateState);
         }
     }
+
+    triggersUpdate =
+        (pUpdateState->subdev[sd].channelMask != prevOther) ||
+        (pUpdateState->subdev[sd].winImmChannelMask != prevWinImm);
+    pUpdateState->subdev[sd].channelMask |= prevCore;
+
+    return triggersUpdate;
 }
 
 static NvU32 FlipEvo2Head1OrOneDisp(NVDispEvoRec *pDispEvo,
                                     struct NvKmsFlipWorkArea *pWorkArea,
-                                    const NvBool skipUpdate)
+                                    const NvBool skipUpdate,
+                                    NvU32 *pElvReleasedApiHeadMask)
 {
     NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
     NvU32 flip2Heads1OrApiHeadsMask = 0x0;
@@ -509,8 +530,12 @@ static NvU32 FlipEvo2Head1OrOneDisp(NVDispEvoRec *pDispEvo,
         nvkms_memset(&pWorkArea->updateState, 0,
                      sizeof(pWorkArea->updateState));
 
-        FlipEvoOneApiHead(pDispEvo, apiHead, pWorkArea,
-                          TRUE /* allowFlipLock */, &pWorkArea->updateState);
+        if (FlipEvoOneApiHead(pDispEvo, apiHead, pWorkArea,
+                              TRUE /* allowFlipLock */, skipUpdate,
+                              &pWorkArea->updateState) &&
+            !skipUpdate) {
+            *pElvReleasedApiHeadMask |= NVBIT(apiHead);
+        }
 
         /*
          * If api-head is using 2Heads1OR mode then it can not be flip with
@@ -566,6 +591,7 @@ NvBool nvFlipEvo(NVDevEvoPtr pDevEvo,
 
     NvU32 allowVrrApiHeadMask = 0;
     NvU32 applyAllowVrrApiHeadMask = 0;
+    NvU32 elvReleasedApiHeadMask = 0;
 
     /*
      * Do not execute NVKMS_IOCTL_FLIP if the display channel yet has not
@@ -717,7 +743,8 @@ NvBool nvFlipEvo(NVDevEvoPtr pDevEvo,
         }
 
         flip2Heads1OrApiHeadsMask =
-            FlipEvo2Head1OrOneDisp(pDispEvo, pWorkArea, skipUpdate);
+            FlipEvo2Head1OrOneDisp(pDispEvo, pWorkArea, skipUpdate,
+                                   &elvReleasedApiHeadMask);
 
         nvkms_memset(&pWorkArea->updateState, 0,
                      sizeof(pWorkArea->updateState));
@@ -734,8 +761,12 @@ NvBool nvFlipEvo(NVDevEvoPtr pDevEvo,
                 continue;
             }
 
-            FlipEvoOneApiHead(pDispEvo, apiHead, pWorkArea, allowFlipLock,
-                              &pWorkArea->updateState);
+            if (FlipEvoOneApiHead(pDispEvo, apiHead, pWorkArea,
+                                  allowFlipLock, skipUpdate,
+                                  &pWorkArea->updateState) &&
+                !skipUpdate) {
+                elvReleasedApiHeadMask |= NVBIT(apiHead);
+            }
         }
 
         if (!skipUpdate) {
@@ -743,7 +774,8 @@ NvBool nvFlipEvo(NVDevEvoPtr pDevEvo,
         }
     }
 
-    nvPostFlip(pDevEvo, pWorkArea, skipUpdate, applyAllowVrrApiHeadMask);
+    nvPostFlip(pDevEvo, pWorkArea, skipUpdate,
+               applyAllowVrrApiHeadMask | elvReleasedApiHeadMask);
 
     replyApplyVrr = (applyAllowVrrApiHeadMask != 0);
 

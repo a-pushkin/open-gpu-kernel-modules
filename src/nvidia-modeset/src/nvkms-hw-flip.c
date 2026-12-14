@@ -2393,6 +2393,7 @@ void nvFlipEvoOneHead(
     const NVT_HDR_STATIC_METADATA *pHdrInfo,
     const NVFlipEvoHwState *pFlipState,
     NvBool allowFlipLock,
+    NvBool skipUpdate,
     NVEvoUpdateState *updateState)
 {
     const NVDispHeadStateEvoRec *pHeadState =
@@ -2454,10 +2455,16 @@ void nvFlipEvoOneHead(
     }
 
     if (pFlipState->dirty.cursorPosition) {
+        const NvBool triggerVrrUnstall =
+            skipUpdate ||
+            !pFlipState->dirty.cursorSurface ||
+            pDevEvo->displaylessHw;
+
         nvEvoMoveCursorInternal(pDevEvo->gpus[sd].pDispEvo,
                                 head,
                                 pFlipState->cursor.x,
-                                pFlipState->cursor.y);
+                                pFlipState->cursor.y,
+                                triggerVrrUnstall);
     }
 
     hdrDirty = UpdateHDR(pDevEvo, pFlipState, sd, head, pHdrInfo, updateState);
